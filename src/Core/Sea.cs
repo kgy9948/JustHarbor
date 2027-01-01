@@ -5,13 +5,15 @@ using System.Linq;
 
 namespace NowPlay
 {
-    [Flags] internal enum B { Left = 1, Right = 2, Wide = 4, Narrow = 8, Horn = 16, Flare = 32, Slow = 64 }
-    internal struct Cmd { public double Aim; public bool Point; public double Turn, Focus, Wheel; public V3 At; public bool Horn, Flare; }
+    [Flags] internal enum B { Left = 1, Right = 2, Wide = 4, Narrow = 8, Horn = 16, Flare = 32, Slow = 64, Wait = 128, Go = 256 }
+    internal struct Cmd { public double Aim; public bool Point; public double Turn, Focus, Wheel; public V3 At; public bool Horn, Flare; /// <summary>빛 신호: 1 기다려 / 가 · 2 서둘러</summary>
+        public int Sig; }
     internal struct L2 { public string Ko, En; public string Get(bool en) => en ? En : Ko; public static implicit operator L2(string s) { int i = s.IndexOf('|'); return i < 0 ? new L2 { Ko = s, En = s } : new L2 { Ko = s.Substring(0, i), En = s.Substring(i + 1) }; } }
     internal struct Ev { public string Name; public V3 P; public double Val; public int I; }
     internal enum Kind { Boat, Ferry, Courier, Ghost }
     internal sealed class KindDef { public L2 Name; public double Speed, Turn, R; public int Score; public uint Color; }
-    internal sealed class Ship { public int Id; public Kind K; public KindDef D; public V3 P; public double Yaw, Lit, Know, Wait, Age, Danger, Burn, Speed, Sink, Gone; public bool Safe, InBeam; public double Seen; public int Side; }
+    internal sealed class Ship { public int Id; public Kind K; public KindDef D; public V3 P; public double Yaw, Lit, Know, Wait, Age, Danger, Burn, Speed, Sink, Gone; public bool Safe, InBeam; public double Seen; public int Side; /// <summary>신호의 밤: 들어올 차례 · 받은 신호(1 기다림 2 서두름)와 남은 시간</summary>
+        public int No, Order; public double OrderT; }
     internal sealed class Rock { public V3 P; public double R; public int Seed; public bool Buoy; }
     internal sealed class Fog { public V3 P, V; public double R, Hp = 1; }
     internal sealed class Flare { public V3 P; public double T; }
@@ -43,26 +45,26 @@ namespace NowPlay
         };
     }
 
-    internal sealed class Game
+    internal sealed partial class Game
     {
         public const double Dt = 1 / 120.0, HalfX = 48, Top = 40, Bottom = -26, HitK = 0.8; public static readonly V3 Tower = new V3(0, -23, 0), Harbor = new V3(13, -25.5, 0);
         public readonly int Mode; readonly Rng _r; public readonly List<Ship> Ships = new List<Ship>(); public readonly List<Rock> Rocks = new List<Rock>(); public readonly List<Fog> Fogs = new List<Fog>(); public readonly List<Flare> Flares = new List<Flare>(); public readonly List<Ev> Cues = new List<Ev>();
         public double Time, NightT, Aim, Focus = 0.5, HornCd, HornT, Score, PhaseT; public int NightN, Lives = 3, Saved, Lost, Chain, BestChain, Total, Flare, GhostsGone, NightLost, NightSaved, Stars; public string Phase = "ready"; public bool Over, Won; public Upg[] Offer; public readonly Dictionary<string, int> Up = new Dictionary<string, int>(); public Night N; readonly Queue<KeyValuePair<double, Kind>> _plan = new Queue<KeyValuePair<double, Kind>>(); int _id, _side; double _known;
         public int Left => _plan.Count(p => p.Value != Kind.Ghost) + Ships.Count(s => s.K != Kind.Ghost && s.Sink <= 0 && !s.Safe);
         /// <summary>mode 0 일곱 밤 · 1 끝없는 밤 · 2 오늘의 밤 (날짜로 정한 씨앗)</summary>
-        public Game(int mode, ulong seed, int night = 0) { Mode = mode; _r = new Rng(seed); NightN = night; for (int i = 0; i < night; i++) { var p = Def.Upgs[_r.Int(4)]; if (Lv(p.Id) < p.Max) Up[p.Id] = Lv(p.Id) + 1; } StartNight(); }
+        public Game(int mode, ulong seed, int night = 0, Craft own = null) { Mode = mode; Own = own; if (mode == 4 && own == null) Own = new Craft(); _r = new Rng(seed); NightN = night; for (int i = 0; i < night; i++) { var p = Def.Upgs[_r.Int(4)]; if (Lv(p.Id) < p.Max) Up[p.Id] = Lv(p.Id) + 1; } StartNight(); }
         public int Lv(string k) { int v; return Up.TryGetValue(k, out v) ? v : 0; } void Cue(string n, V3 p = default(V3), double v = 0, int i = 0) { if (Cues.Count < 400) Cues.Add(new Ev { Name = n, P = p, Val = v, I = i }); }
         public double Half => Mth.Lerp(0.42, 0.095, Focus) * (1 + 0.18 * Lv("wide")); public double Range => Mth.Lerp(27, 66, Focus) * (1 + 0.15 * Lv("range")); double Memory => 2.4 + 2 * Lv("know"); public double HornMax => 14 * Math.Pow(0.65, Lv("horn"));
         /// <summary>끝없는 밤 · 오늘의 밤에서 n 번째 밤</summary>
-        Night Make(int n) { if (Mode == 0) return Def.Nights[Math.Min(n, 6)]; double k = n + (Mode == 2 ? 2 : 0); return new Night { Title = "밤 " + (n + 1) + "|Night " + (n + 1), Say = n == 0 ? "모두 항구로 데려오세요.|Bring them all home." : "", Boats = (int)(7 + k * 1.1), Ferries = (int)(1 + k * 0.45), Couriers = (int)(k * 0.7), Ghosts = k < 2 ? 0 : (int)(k * 0.55), Rocks = (int)Math.Min(24, 10 + k * 1.4), Fogs = k < 3 ? 0 : Math.Min(5, (int)(k * 0.5)), Gap = Math.Max(2.5, 7.2 - k * 0.42) }; }
+        Night Make(int n) { if (Mode == 4) return new Night { Title = "내 바다|My Sea", Say = Own.Signal ? "번호 순서대로 들어오게 하세요.|Bring them in by number." : "", Boats = Own.Boats, Ferries = Own.Ferries, Couriers = Own.Couriers, Ghosts = Own.Ghosts, Rocks = Own.Rocks.Count, Fogs = Own.Fogs.Count, Gap = Own.Gap }; if (Mode == 3) return SigNights[Math.Min(n, 4)]; if (Mode == 0) return Def.Nights[Math.Min(n, 6)]; double k = n + (Mode == 2 ? 2 : 0); return new Night { Title = "밤 " + (n + 1) + "|Night " + (n + 1), Say = n == 0 ? "모두 항구로 데려오세요.|Bring them all home." : "", Boats = (int)(7 + k * 1.1), Ferries = (int)(1 + k * 0.45), Couriers = (int)(k * 0.7), Ghosts = k < 2 ? 0 : (int)(k * 0.55), Rocks = (int)Math.Min(24, 10 + k * 1.4), Fogs = k < 3 ? 0 : Math.Min(5, (int)(k * 0.5)), Gap = Math.Max(2.5, 7.2 - k * 0.42) }; }
         void StartNight()
         {
-            N = Make(NightN); Ships.Clear(); Rocks.Clear(); Fogs.Clear(); Flares.Clear(); _plan.Clear(); NightT = 0; int redo = 0; again: Rocks.Clear(); NightLost = NightSaved = 0; Flare = 1 + Lv("flare") + (NightN >= 3 || Mode > 0 ? 1 : 0); HornCd = 0; HornT = 0; Phase = "ready"; PhaseT = 0; int tries = 0;
+            N = Make(NightN); Ships.Clear(); Rocks.Clear(); Fogs.Clear(); Flares.Clear(); _plan.Clear(); NightT = 0; int redo = 0; again: Rocks.Clear(); NightLost = NightSaved = 0; Flare = 1 + Lv("flare") + (NightN >= 3 || Mode > 0 ? 1 : 0); HornCd = 0; HornT = 0; Phase = "ready"; PhaseT = 0; SigCd = 0; Blink = 9; Next = 1; Row = Wrong = 0; _done.Clear(); _nos.Clear(); int tries = 0; if (Mode == 4) { foreach (var o in Own.Rocks) Rocks.Add(new Rock { P = o.P, R = o.R, Seed = (int)(o.P.X * 31 + o.P.Y * 7) & 1023 }); redo = 99; }
             while (Rocks.Count < N.Rocks && tries++ < 4000) { double r = _r.Range(1.3, 3.0); V3 p = new V3(_r.Range(-HalfX + 5, HalfX - 5), _r.Range(-15, 31), 0); if ((p - Tower).Len < 11 + r || (p - Harbor).Len < 12 + r || Rocks.Any(q => (q.P - p).Len < q.R + r + 5.2)) continue; Rocks.Add(new Rock { P = p, R = r, Seed = _r.Int(1000) }); }
             foreach (var r in Rocks.OrderBy(q => Math.Abs((q.P - Harbor).X * 0.6) + (q.P - Harbor).Len * 0.3).Take(3 * Lv("buoy"))) r.Buoy = true; Flow(); if (redo++ < 12 && !AllReach()) goto again;
-            for (int i = 0; i < N.Fogs; i++) Fogs.Add(new Fog { P = new V3(_r.Range(-34, 34), _r.Range(0, 28), 0), R = _r.Range(7.5, 11), V = new V3(_r.Range(-0.6, 0.6), _r.Range(-0.35, 0.2), 0) });
+            if (Mode == 4) foreach (var o in Own.Fogs) Fogs.Add(new Fog { P = o.P, R = o.R, V = new V3(_r.Range(-0.6, 0.6), _r.Range(-0.35, 0.2), 0) }); else for (int i = 0; i < N.Fogs; i++) Fogs.Add(new Fog { P = new V3(_r.Range(-34, 34), _r.Range(0, 28), 0), R = _r.Range(7.5, 11), V = new V3(_r.Range(-0.6, 0.6), _r.Range(-0.35, 0.2), 0) });
             var l = new List<Kind>(); Action<Kind, int> add = (k, n) => { for (int i = 0; i < n; i++) l.Add(k); }; add(Kind.Boat, N.Boats); add(Kind.Ferry, N.Ferries); add(Kind.Courier, N.Couriers); add(Kind.Ghost, N.Ghosts); for (int i = l.Count - 1; i > 0; i--) { int j = _r.Int(i + 1); var t = l[i]; l[i] = l[j]; l[j] = t; } int bi = l.IndexOf(Kind.Boat); if (bi > 0) { l[bi] = l[0]; l[0] = Kind.Boat; }
-            double at = 1; foreach (var k in l) { _plan.Enqueue(new KeyValuePair<double, Kind>(at, k)); at += N.Gap * _r.Range(0.6, 1.35) * (k == Kind.Ghost ? 0.5 : 1); } Total = l.Count(k => k != Kind.Ghost); Cue("night", default(V3), NightN);
+            if (Signal) Convoys(l); else { double at = 1; foreach (var k in l) { _plan.Enqueue(new KeyValuePair<double, Kind>(at, k)); at += N.Gap * _r.Range(0.6, 1.35) * (k == Kind.Ghost ? 0.5 : 1); } } Total = l.Count(k => k != Kind.Ghost); Cue("night", default(V3), NightN);
         }
 
         // ── 길 (빛을 본 배가 따라감) ──
@@ -72,13 +74,13 @@ namespace NowPlay
             var cost = new double[GX * GY]; for (int i = 0; i < GX; i++) for (int j = 0; j < GY; j++) { V3 p = Pos(i, j); double c = 1; foreach (var r in Rocks) { double q = (r.P - p).Len - r.R; if (q < 2.3) c = 1e9; else if (q < 4) c = Math.Max(c, 1 + (4 - q) * 2.4); } if ((p - Tower).Len < 8.5 || p.Y < -22 && p.X < 8) c = 1e9; cost[i * GY + j] = c; _d[i * GY + j] = 1e9; }
             var pq = new SortedSet<Tuple<double, int>>(); int h = Ix(Harbor.X) * GY + Iy(Harbor.Y + 1); cost[h] = 1; _d[h] = 0; pq.Add(Tuple.Create(0.0, h)); while (pq.Count > 0) { var m = pq.Min; pq.Remove(m); int c = m.Item2; if (m.Item1 > _d[c]) continue; int i = c / GY, j = c % GY; for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { int p = i + a, q = j + b; if (a == 0 && b == 0 || p < 0 || q < 0 || p >= GX || q >= GY) continue; double w = cost[p * GY + q]; if (w > 1e8) continue; if (a != 0 && b != 0 && (cost[i * GY + q] > 1e8 || cost[p * GY + j] > 1e8)) continue; double nd = m.Item1 + w * (a != 0 && b != 0 ? 1.4142 : 1); if (nd < _d[p * GY + q] - 1e-9) { _d[p * GY + q] = nd; pq.Add(Tuple.Create(nd, p * GY + q)); } } }
         }
-        bool AllReach() { for (int x = -47; x <= 47; x += 2) if (!Reach(new V3(x, Top, 0))) return false; for (int y = 6; y <= 34; y++) if (!Reach(new V3(-47.5, y, 0)) || !Reach(new V3(47.5, y, 0))) return false; return true; }
+        public bool AllReach() { for (int x = -47; x <= 47; x += 2) if (!Reach(new V3(x, Top, 0))) return false; for (int y = 6; y <= 34; y++) if (!Reach(new V3(-47.5, y, 0)) || !Reach(new V3(47.5, y, 0))) return false; return true; }
         double Dist(int i, int j) => i < 0 || j < 0 || i >= GX || j >= GY ? 1e9 : _d[i * GY + j]; public bool Reach(V3 p) => Dist(Ix(p.X), Iy(p.Y)) < 1e8;
         /// <summary>바위를 피해 항구로 가는 방향 (몇 칸 앞을 봄)</summary>
         V3 Path(V3 p) { V3 q = p; int i = Ix(p.X), j = Iy(p.Y); double best = Dist(i, j); for (int s = 0; s < 5; s++) { int bi = i, bj = j; for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { double d = Dist(i + a, j + b); if (d < best) { best = d; bi = i + a; bj = j + b; } } if (bi == i && bj == j) break; i = bi; j = bj; q = Pos(i, j); } V3 v = q - p; return v.Len < 0.3 ? (Harbor - p).Norm : v.Norm; }
 
         // ── 빛 ──
-        public bool Beam(V3 p) { V3 q = p - Tower; double l = q.Len; if (l > Range || Math.Abs(Mth.Wrap(Math.Atan2(q.X, q.Y) - Aim)) > Half + 0.6 / Math.Max(4, l)) return false; return !Blocked(p); }
+        public bool Beam(V3 p) { if (Dark) return false; V3 q = p - Tower; double l = q.Len; if (l > Range || Math.Abs(Mth.Wrap(Math.Atan2(q.X, q.Y) - Aim)) > Half + 0.6 / Math.Max(4, l)) return false; return !Blocked(p); }
         /// <summary>등대와 p 사이를 안개가 막는지</summary>
         public bool Blocked(V3 p) { V3 q = p - Tower; double l = q.Len; V3 d = q.Norm; double s = 0; foreach (var f in Fogs) { V3 c = f.P - Tower; double t = Mth.Clamp(c.Dot(d), 0, l); double e = (c - d * t).Len; double r = f.R * Math.Sqrt(Math.Max(0, f.Hp)); if (e < r) { double half = Math.Sqrt(r * r - e * e); s += Math.Max(0, Math.Min(l, c.Dot(d) + half) - Math.Max(0, c.Dot(d) - half)); } } return s > 5.5; }
         public bool Bright(V3 p) { if (Beam(p)) return true; foreach (var f in Flares) if ((f.P - p).Len < 13) return true; foreach (var r in Rocks) if (r.Buoy && (r.P - p).Len < r.R + 7) return true; return Lv("tug") > 0 && (Harbor - p).Len < 9 + 6 * Lv("tug"); }
@@ -86,22 +88,22 @@ namespace NowPlay
         public void Step(Cmd c)
         {
             if (Offer != null || Over) return; Time += Dt; PhaseT += Dt; double ts = 2.6 * (1 + 0.3 * Lv("turn")); if (c.Point) Aim = Clamp(Mth.Turn(Aim, c.Aim, ts * Dt)); else Aim = Clamp(Aim + Mth.Clamp(c.Turn, -1, 1) * ts * 0.62 * Dt); Focus = Mth.Clamp(Focus + c.Focus * Dt * 1.5 + c.Wheel * 0.12, 0, 1); HornCd = Math.Max(0, HornCd - Dt); HornT = Math.Max(0, HornT - Dt);
-            if (Phase == "ready") { if (PhaseT > 2.2) { Phase = "night"; PhaseT = 0; } } else if (Phase == "end") { if (PhaseT > 2.6) Finish(); return; }
-            if (c.Horn && HornCd <= 0 && Phase == "night") { HornCd = HornMax; HornT = 3.2; Cue("horn", Tower); } if (c.Flare && Flare > 0 && Phase == "night") { Flare--; V3 at = new V3(Mth.Clamp(c.At.X, -HalfX, HalfX), Mth.Clamp(c.At.Y, Bottom, Top), 0); Flares.Add(new Flare { P = at, T = 9 }); Cue("flare", at); }
+            SigCd = Math.Max(0, SigCd - Dt); Blink += Dt; if (Phase == "ready") { if (PhaseT > 2.2) { Phase = "night"; PhaseT = 0; } } else if (Phase == "end") { if (PhaseT > 2.6) Finish(); return; }
+            if (c.Sig > 0 && Signal && Phase == "night") Send(c.Sig); if (c.Horn && HornCd <= 0 && Phase == "night") { HornCd = HornMax; HornT = 3.2; Cue("horn", Tower); } if (c.Flare && Flare > 0 && Phase == "night") { Flare--; V3 at = new V3(Mth.Clamp(c.At.X, -HalfX, HalfX), Mth.Clamp(c.At.Y, Bottom, Top), 0); Flares.Add(new Flare { P = at, T = 9 }); Cue("flare", at); }
             for (int i = Flares.Count - 1; i >= 0; i--) if ((Flares[i].T -= Dt) <= 0) Flares.RemoveAt(i);
             foreach (var f in Fogs) { f.P = f.P + f.V * Dt; if (Math.Abs(f.P.X) > 36) f.V.X = -Math.Sign(f.P.X) * Math.Abs(f.V.X); if (f.P.Y > 30 || f.P.Y < -6) f.V.Y = (f.P.Y > 0 ? -1 : 1) * Math.Abs(f.V.Y); V3 q = f.P - Tower; if (Math.Abs(Mth.Wrap(Math.Atan2(q.X, q.Y) - Aim)) < Half + 0.12 && q.Len < Range + f.R) f.Hp -= Dt * (0.10 + 0.08 * Lv("fog")); } Fogs.RemoveAll(f => f.Hp <= 0.06);
             if (Phase == "night") { NightT += Dt; while (_plan.Count > 0 && _plan.Peek().Key <= NightT) Spawn(_plan.Dequeue().Value); if (_plan.Count > 0 && Ships.Count == 0 && _plan.Peek().Key - NightT > 1.5) NightT = _plan.Peek().Key - 1.5; }
             for (int i = 0; i < Ships.Count; i++) Sail(Ships[i]); Touch(); Ships.RemoveAll(s => s.Safe && s.Gone > 1.2 || s.Sink > 3 || s.Burn >= 1 && s.K == Kind.Ghost && s.Gone > 1.2);
-            if (Phase == "night" && _plan.Count == 0 && !Ships.Any(s => s.K != Kind.Ghost && !s.Safe && s.Sink <= 0) && Lives > 0) { Phase = "end"; PhaseT = 0; Stars = NightLost == 0 ? 3 : NightLost == 1 ? 2 : 1; Score += 300 * Stars; if (Stars == 3 && Lives < 3) { Lives++; Cue("lamp"); } Cue("dawn", default(V3), Stars); }
+            if (Phase == "night" && _plan.Count == 0 && !Ships.Any(s => s.K != Kind.Ghost && !s.Safe && s.Sink <= 0) && Lives > 0) { Phase = "end"; PhaseT = 0; Stars = Signal ? (NightLost + Wrong == 0 ? 3 : NightLost == 0 && Wrong <= 2 || NightLost == 1 && Wrong <= 1 ? 2 : 1) : NightLost == 0 ? 3 : NightLost == 1 ? 2 : 1; Score += 300 * Stars; if (Stars == 3 && Lives < 3) { Lives++; Cue("lamp"); } Cue("dawn", default(V3), Stars); }
         }
         static double Clamp(double a) => Mth.Clamp(Mth.Wrap(a), -1.85, 1.85);
-        void Finish() { if (Mode == 0 && NightN >= 6) { Won = true; Over = true; Cue("won"); return; } if (Mode == 2 && NightN >= 4) { Won = true; Over = true; Cue("won"); return; } var pool = Def.Upgs.Where(u => Lv(u.Id) < u.Max && (u.Id != "burn" || NightN >= 2) && (u.Id != "fog" || NightN >= 2)).ToList(); var o = new List<Upg>(); while (o.Count < 3 && pool.Count > 0) { int i = _r.Int(pool.Count); o.Add(pool[i]); pool.RemoveAt(i); } Offer = o.ToArray(); Cue("offer"); }
+        void Finish() { if (Mode == 0 && NightN >= 6) { Won = true; Over = true; Cue("won"); return; } if (Mode == 2 && NightN >= 4 || Mode == 3 && NightN >= 4 || Mode == 4) { Won = true; Over = true; Cue("won"); return; } var pool = Def.Upgs.Where(u => Lv(u.Id) < u.Max && (u.Id != "burn" || NightN >= 2) && (u.Id != "fog" || NightN >= 2)).ToList(); var o = new List<Upg>(); while (o.Count < 3 && pool.Count > 0) { int i = _r.Int(pool.Count); o.Add(pool[i]); pool.RemoveAt(i); } Offer = o.ToArray(); Cue("offer"); }
         public void Pick(int i) { if (Offer == null || i < 0 || i >= Offer.Length) return; var u = Offer[i]; Offer = null; Up[u.Id] = Lv(u.Id) + 1; if (u.Id == "life") Lives++; NightN++; Cue("pick"); StartNight(); }
 
         void Spawn(Kind k)
         {
             V3 p = default(V3); double yaw = 0; for (int t = 0; t < 40; t++) { double q = _r.D(); _side = q < 0.62 ? 0 : q < 0.81 ? 1 : 2; p = _side == 0 ? new V3(_r.Range(-42, 42), Top + 2, 0) : new V3(_side == 1 ? -HalfX - 1 : HalfX + 1, _r.Range(6, 34), 0); V3 d = Harbor - p; yaw = Math.Atan2(d.X, d.Y); if (Ships.All(s => (s.P - p).Len > 8)) break; }
-            var u = new Ship { Id = ++_id, K = k, D = Def.Kinds[(int)k], P = p, Yaw = yaw, Side = _side }; u.Speed = u.D.Speed; Ships.Add(u); Cue("ship", p, 0, (int)k);
+            var u = new Ship { Id = ++_id, K = k, D = Def.Kinds[(int)k], P = p, Yaw = yaw, Side = _side, No = k != Kind.Ghost && _nos.Count > 0 ? _nos.Dequeue() : 0 }; u.Speed = u.D.Speed; Ships.Add(u); Cue("ship", p, 0, (int)k);
         }
         void Sail(Ship s)
         {
@@ -114,10 +116,10 @@ namespace NowPlay
             else
             {
                 if (br) { if (s.Know <= 0) Cue("see", s.P, 0, (int)s.K); s.Know = Memory; } else s.Know = Math.Max(0, s.Know - Dt); if (s.Know > 0) { dir = Path(s.P); V3 av = default(V3); foreach (var o in Ships) if (o != s && !o.Safe && o.Sink <= 0) { V3 q = s.P - o.P; double l = q.Len, m = s.D.R + o.D.R + 4.5; if (l < m && l > 0.01) { V3 h = V3.Dir(s.Yaw, 0), side = new V3(h.Y, -h.X, 0); double g = side.Dot(q) >= 0 ? 1 : -1; av = av + (q * (1 / l) * 0.9 + side * g) * ((m - l) / m); if (h.Dot(q) < 0 && (o.P - Harbor).Len < (s.P - Harbor).Len) want *= Mth.Clamp((l - s.D.R - o.D.R - 0.6) / 3.5, 0.12, 1); } } dir = (dir + av * 2.0).Norm; want *= 1 + 0.2 * Lv("fast"); } else dir = (Harbor - s.P).Norm;
-                s.Danger = Look(s); if (HornT > 0) want = 0;
+                if (s.Order != 0 && (s.OrderT -= Dt) <= 0) s.Order = 0; if (s.Order == 2) want *= 1.5; s.Danger = s.Order == 1 ? 0 : Look(s); if (HornT > 0 || s.Order == 1) want = 0;
             }
             double to = Math.Atan2(dir.X, dir.Y); s.Yaw = Mth.Turn(s.Yaw, to, s.D.Turn * (s.Know > 0 || s.K == Kind.Ghost ? 1 : 0.35) * Dt); s.Speed = Mth.Damp(s.Speed, want * (s.Know > 0 ? 1 - 0.35 * Math.Min(1, Math.Abs(Mth.Wrap(to - s.Yaw))) : 1), 1.8, Dt); s.P = s.P + V3.Dir(s.Yaw, 0) * (s.Speed * Dt);
-            if (s.K != Kind.Ghost && (s.P - Harbor).Len < 3.2) { s.Safe = true; Saved++; NightSaved++; Chain++; BestChain = Math.Max(BestChain, Chain); double pt = s.D.Score * (1 + 0.1 * Math.Min(20, Chain - 1)); Score += Math.Round(pt); Cue("safe", s.P, Math.Round(pt), (int)s.K); }
+            if (s.K != Kind.Ghost && (s.P - Harbor).Len < 3.2) { s.Safe = true; Saved++; NightSaved++; Chain++; BestChain = Math.Max(BestChain, Chain); double pt = s.D.Score * (1 + 0.1 * Math.Min(20, Chain - 1)); if (s.No > 0) pt = Docked(s, pt); Score += Math.Round(pt); Cue("safe", s.P, Math.Round(pt), (int)s.K); }
         }
         /// <summary>이대로 가면 몇 초 안에 부딪히는지 (0 안전 .. 1 바로 앞)</summary>
         double Look(Ship s) { if (s.Know > 1) return 0; V3 d = V3.Dir(s.Yaw, 0); double w = 0; foreach (var r in Rocks) { V3 q = r.P - s.P; double t = q.Dot(d); if (t < 0 || t > s.D.Speed * 6) continue; if ((q - d * t).Len < r.R * HitK + s.D.R) w = Math.Max(w, 1 - t / (s.D.Speed * 6)); } return w; }
@@ -126,16 +128,16 @@ namespace NowPlay
             foreach (var s in Ships) { if (s.Safe || s.Sink > 0 || s.K == Kind.Ghost) continue; foreach (var r in Rocks) if ((r.P - s.P).Len < r.R * HitK + s.D.R * 0.7) { Crash(s, "rock"); break; } if (s.Sink <= 0 && (s.P - Tower).Len < 6.2) Crash(s, "rock"); }
             for (int i = 0; i < Ships.Count; i++) for (int j = i + 1; j < Ships.Count; j++) { var a = Ships[i]; var b = Ships[j]; if (a.Safe || b.Safe || a.Sink > 0 || b.Sink > 0 || a.Burn >= 1 || b.Burn >= 1) continue; if ((a.P - b.P).Len > (a.D.R + b.D.R) * 0.85) continue; if (a.K == Kind.Ghost && b.K == Kind.Ghost) continue; if (a.K == Kind.Ghost) { Crash(b, "ghost"); a.Burn = 1; } else if (b.K == Kind.Ghost) { Crash(a, "ghost"); b.Burn = 1; } else { Crash(a, "ship"); Crash(b, "ship"); } }
         }
-        void Crash(Ship s, string why) { if (s.Sink > 0) return; s.Sink = Dt; Lost++; NightLost++; Chain = 0; Lives--; Cue("crash", s.P, 0, (int)s.K); if (Lives <= 0 && !Over) { Lives = 0; Over = true; Cue("over", s.P); } }
+        void Crash(Ship s, string why) { if (s.Sink > 0) return; s.Sink = Dt; if (s.No > 0) { Row = 0; Arrived(s.No); } Lost++; NightLost++; Chain = 0; Lives--; Cue("crash", s.P, 0, (int)s.K); if (Lives <= 0 && !Over) { Lives = 0; Over = true; Cue("over", s.P); } }
     }
 
     /// <summary>시험용 자동 등대지기: 가장 위험한 배를 비추고, 여럿이면 넓힘</summary>
-    internal sealed class Bot
+    internal sealed partial class Bot
     {
         readonly Game _g; readonly Rng _r; readonly double _skill; double _aim, _t; Ship _s; public Bot(Game g, ulong seed, double skill) { _g = g; _r = new Rng(seed); _skill = skill; }
         public Cmd Next()
         {
-            var g = _g; if (g.Offer != null) g.Pick(_r.Int(g.Offer.Length)); var c = new Cmd { Point = true }; if ((_t -= Game.Dt) <= 0) { _t = Mth.Lerp(0.8, 0.18, _skill); double b = -1; _s = null; foreach (var s in g.Ships) { if (s.Safe || s.Sink > 0 || s.Burn >= 1) continue; double w = s.K == Kind.Ghost ? 0.9 + s.Burn : s.Danger * 3 + (s.Know <= 0 ? 0.5 : -0.4 * s.Know / 3) + 0.2 * (1 - (s.P - Game.Harbor).Len / 70); if (g.Blocked(s.P)) w *= 0.7; if (w > b) { b = w; _s = s; } } if (_s != null) { V3 q = _s.P + V3.Dir(_s.Yaw, 0) * 0.6 - Game.Tower; _aim = Math.Atan2(q.X, q.Y) + (_r.D() - 0.5) * 0.12 * (1 - _skill); double need = Mth.Clamp((q.Len + 3 - 27) / 39.0, 0, 1); c.Wheel = (need - g.Focus) / 0.12; if (g.HornCd <= 0 && g.Ships.Count(s => s.Danger > 0.72) >= 2) c.Horn = true; if (g.Flare > 0 && _s.Danger > 0.75 && !g.Bright(_s.P)) { c.Flare = true; c.At = _s.P; } } } c.Aim = _aim; return c;
+            var g = _g; if (g.Offer != null) g.Pick(_r.Int(g.Offer.Length)); var c = new Cmd { Point = true }; if ((_t -= Game.Dt) <= 0) { _t = Mth.Lerp(0.8, 0.18, _skill); double b = -1; _s = null; foreach (var s in g.Ships) { if (s.Safe || s.Sink > 0 || s.Burn >= 1) continue; double w = s.K == Kind.Ghost ? 0.9 + s.Burn : s.Danger * 3 + (s.Know <= 0 ? 0.5 : -0.4 * s.Know / 3) + 0.2 * (1 - (s.P - Game.Harbor).Len / 70); if (g.Blocked(s.P)) w *= 0.7; if (g.Signal && s.No > 0 && (Early(s) || s.Order == 1 && s.No == g.Next)) w += 1.1; if (w > b) { b = w; _s = s; } } if (_s != null) { V3 q = _s.P + V3.Dir(_s.Yaw, 0) * 0.6 - Game.Tower; _aim = Math.Atan2(q.X, q.Y) + (_r.D() - 0.5) * 0.12 * (1 - _skill); double need = Mth.Clamp((q.Len + 3 - 27) / 39.0, 0, 1); c.Wheel = (need - g.Focus) / 0.12; if (g.HornCd <= 0 && g.Ships.Count(s => s.Danger > 0.72) >= 2) c.Horn = true; if (g.Signal) Talk(ref c); if (g.Flare > 0 && _s.Danger > 0.75 && !g.Bright(_s.P)) { c.Flare = true; c.At = _s.P; } } } c.Aim = _aim; return c;
         }
     }
 }

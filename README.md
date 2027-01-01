@@ -22,12 +22,20 @@
 | 넓게 · 좁게 / Wider · narrower | 휠 · `S` `W` | LT · RT |
 | 뱃고동 (배가 잠깐 멈춤) / Horn | 왼쪽 클릭 · `Space` | A |
 | 조명탄 / Flare | 오른쪽 클릭 · `F` | X |
+| 신호 (신호의 밤): 기다려 · 가 / Signal: wait · go | `Q` | LB |
+| 신호 (신호의 밤): 서둘러 / Signal: hurry | `E` | Y |
 | 일시 정지 · 전체 화면 / Pause · full screen | `Esc` · `F11` | Start |
 
 ## 방식 · Modes
 - **일곱 밤 · Seven Nights**: 밤마다 새로운 일이 생기고, 끝날 때마다 장비 열두 가지 가운데 셋이 나와 하나를 고릅니다. 지나온 밤은 골라서 다시 할 수 있습니다
 - **끝없는 밤 · Endless Nights**: 등불이 꺼질 때까지
 - **오늘의 밤 · Tonight's Sea**: 날마다 바뀌는 같은 바다, 다섯 밤
+
+- **신호의 밤 · Signal Nights**: 배에게 빛을 깜빡여 기다리게 하거나 서두르게 해 번호 순서대로 들이기 / Blink the beam to hold or hurry ships and bring them in by number
+- **내 바다 · My Seas**: 바위와 안개를 놓아 만들고 짧은 글로 주고받기 / Build a sea from rocks and fog, and share it as a short text
+- **다시 보기 · Replays**: 아무 때나 넘겨받아 그 자리에서 이어 연습 / Watch any game and take over from any moment
+
+![신호의 밤 · Signal Nights](docs/img/signal-dark.png)
 
 ## 만든 방법 · How it works
 - 규칙은 1초 120번 같은 간격 (같은 씨앗 · 같은 입력 → 같은 결과), 길을 아는 배는 바위를 피한 가장 짧은 길로 감

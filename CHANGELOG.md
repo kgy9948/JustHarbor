@@ -1,5 +1,25 @@
 # 바뀐 점 · Changelog
 
+## 1.2.0 (2027-01-02) — 빛으로 말하기 · Signals
+- **신호의 밤**: 배마다 번호가 있습니다. 비춘 배에게 빛을 깜빡여 **기다려 · 가**(`Q`)와 **서둘러**(`E`)를 시키고 번호 순서대로 항구에 들이세요. 빛을 좁히면 한 척에게만, 넓히면 여러 척에게 한꺼번에 신호가 갑니다. 다섯 밤, 순위는 따로 남습니다
+- **다시 보기**: 판마다 저절로 남습니다(방식마다 최고 기록과 최근 열 판). 멈추고, 앞뒤로 옮기고, ¼배에서 4배로 볼 수 있습니다
+- **그 자리에서 이어 하기**: 다시 보다가 아무 때나 넘겨받아 이어 할 수 있습니다. 끝난 뒤에는 마지막으로 잃은 배의 12초 전으로 바로 돌아갈 수도 있습니다. 연습이라 기록에는 남지 않습니다
+- **내 바다**: 바위와 안개를 놓고 배의 수를 정해 나만의 밤을 만듭니다. 길이 막히면 알려 주고, 짧은 글로 친구와 주고받습니다
+- **최고 기록과 견주기**: 밤이 끝날 때마다 최고 기록을 낸 판보다 얼마나 앞섰는지 보여 줍니다
+- **프레임 수 제한**(설정 › 화면): 가변 주사율 화면에서 입력이 덜 밀립니다. 다른 창을 쓰는 동안에는 천천히 그려 컴퓨터를 덜 씁니다
+- 업데이트 파일은 릴리스에 적힌 SHA-256 과 같을 때만 설치합니다. 망가지거나 꾸며진 기록 파일과 바다 글은 게임을 멈추게 하지 못합니다
+- 별 · 순위 · 설정은 그대로 이어집니다. 다시 보기는 이 버전부터 한 판에만 있습니다
+
+---
+- **Signal Nights**: every ship has a number. Blink the beam at the ships you light to say **wait / go** (`Q`) or **hurry** (`E`), and bring them in by number. A narrow beam reaches one ship, a wide one several at once. Five nights with their own ranking
+- **Replays**: every game is kept (your best in each mode and the last ten). Pause, skip, and watch at ¼ to 4× speed
+- **Play on from any moment**: take over while watching. After a game you can also jump straight back to 12 seconds before the last ship you lost. It is practice, so it is not recorded
+- **My Seas**: place rocks and fog, choose the ships and make a night of your own. The editor tells you when a route is blocked, and a short text shares the sea with a friend
+- **Against your best**: after each night you see how far ahead of your best run you are
+- **Frame limit** (Settings › Display): less input lag on variable refresh displays. While you use another window the game draws slowly and leaves the PC alone
+- An update is installed only if it matches the SHA-256 in the release. Damaged or crafted replay files and sea texts cannot stop the game
+- Stars, rankings and settings carry over. Replays exist for games played from this version on
+
 ## 1.1.1 (2026-12-25) — 업데이트 고침 · Update fix
 - 앱 안에서 업데이트하면 지금 쓰는 JustHarbor 가 그 자리에서 바뀝니다. 모든 사용자용으로 폴더를 직접 골라 설치했을 때 사용자 폴더에 하나 더 깔리고 쓰던 것은 옛 버전으로 남던 문제를 고쳤습니다
 
